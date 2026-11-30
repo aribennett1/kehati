@@ -8,6 +8,7 @@
     <link rel="apple-touch-icon" href="assets/logo_k.png">
     <link rel="manifest" href="manifest.webmanifest">
     <meta name="theme-color" content="#177f78">
+    <script src="theme.js"></script>
     <link rel="stylesheet" href="styles.css">
   </head>
   <body>
@@ -28,6 +29,10 @@
         <button class="icon-button active" data-panel="kehati" title="קהתי">ק</button>
         <button class="icon-button active" data-panel="bartenura" title="ברטנורא">ב</button>
         <button class="icon-button" data-panel="english" title="English">EN</button>
+        <button id="themeToggle" class="icon-button theme-toggle" type="button" title="Dark mode" aria-label="Dark mode" aria-pressed="false">
+          <svg class="theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14A8.5 8.5 0 0 1 10 3.5 8.5 8.5 0 1 0 20.5 14Z"/></svg>
+          <svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+        </button>
       </div>
     </header>
 

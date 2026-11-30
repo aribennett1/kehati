@@ -7,6 +7,7 @@ const CORE_ASSETS = [
   "index.html",
   "styles.css",
   "app.js",
+  "theme.js",
   "manifest.webmanifest",
   "assets/logo_k.png",
   "assets/Alef-Regular.ttf",

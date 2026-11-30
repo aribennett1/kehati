@@ -52,6 +52,7 @@
 }
 
 :root {
+  color-scheme: light;
   --ink: #1d2528;
   --muted: #657174;
   --line: #d9dddc;
@@ -60,6 +61,20 @@
   --accent: #176c5c;
   --accent-2: #7b4b22;
   --focus: #0f766e;
+  --sidebar: #f4f1eb;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #e6e9e8;
+  --muted: #abb8b6;
+  --line: #3b4846;
+  --paper: #151b1a;
+  --panel: #202927;
+  --sidebar: #1b2321;
+  --accent: #83d5bd;
+  --accent-2: #e1b88c;
+  --focus: #246f64;
 }
 
 * {
@@ -166,6 +181,35 @@ input {
   justify-content: flex-end;
 }
 
+.theme-toggle {
+  display: grid;
+  place-items: center;
+}
+
+.theme-toggle svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.theme-toggle .theme-sun,
+[data-theme="dark"] .theme-toggle .theme-moon {
+  display: none;
+}
+
+[data-theme="dark"] .theme-toggle .theme-sun {
+  display: block;
+}
+
+.icon-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
 .icon-button,
 .text-button {
   min-width: 42px;
@@ -210,7 +254,7 @@ input {
   overflow: auto;
   padding: 18px;
   border-left: 1px solid var(--line);
-  background: #f4f1eb;
+  background: var(--sidebar);
 }
 
 .drawer-backdrop {
@@ -224,7 +268,7 @@ input {
   margin: -18px -18px 14px;
   padding: 18px 18px 14px;
   border-bottom: 1px solid var(--line);
-  background: #f4f1eb;
+  background: var(--sidebar);
 }
 
 .search {
@@ -236,6 +280,7 @@ input {
 }
 
 .search input {
+  color: var(--ink);
   width: 100%;
   height: 40px;
   border: 1px solid var(--line);
@@ -330,6 +375,7 @@ input {
 }
 
 .nav-item {
+  color: var(--ink);
   display: flex;
   align-items: center;
   gap: 8px;
