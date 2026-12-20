@@ -16,6 +16,11 @@ const MISHNA_YOMI_ANCHOR = {
 };
 
 const BOOKMARK_KEY = "kehatiBookmark";
+const BOOKMARKS_KEY = "kehatiBookmarks";
+const BOOKMARK_COLORS = ["#176c5c", "#2563eb", "#9333ea", "#dc2626", "#ea580c", "#eab308"];
+const BOOKMARK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3.5h12v17l-6-4-6 4z"></path></svg>';
+let bookmarks = [];
+let nextBookmarkColor = 0;
 const PANEL_CONFIG_KEY = "kehatiPanelConfig";
 
 if ("serviceWorker" in navigator) {
@@ -38,6 +43,8 @@ const els = {
   next: document.querySelector("#next"),
   today: document.querySelector("#today"),
   bookmarkJump: document.querySelector("#bookmarkJump"),
+  bookmarkControl: document.querySelector("#bookmarkControl"),
+  bookmarkMenu: document.querySelector("#bookmarkMenu"),
   mishnaText: document.querySelector("#mishnaText"),
   kehatiText: document.querySelector("#kehatiText"),
   bartenuraText: document.querySelector("#bartenuraText"),
@@ -69,38 +76,100 @@ function setHash(id) {
   history.replaceState(null, "", `#mishna-${id}`);
 }
 
-function getBookmark() {
+function saveBookmarks() {
   try {
-    return Number(localStorage.getItem(BOOKMARK_KEY)) || null;
+    localStorage.setItem(BOOKMARKS_KEY, JSON.stringify({ bookmarks, nextColor: nextBookmarkColor }));
+    return true;
   } catch {
-    return null;
+    return false;
+  }
+}
+
+function loadBookmarks() {
+  try {
+    const saved = localStorage.getItem(BOOKMARKS_KEY);
+    if (saved !== null) {
+      const data = JSON.parse(saved);
+      if (!Array.isArray(data.bookmarks)) return;
+      const validIds = new Set(state.index.mishnayot.map((item) => item.id));
+      const seen = new Set();
+      bookmarks = data.bookmarks.filter((item) => {
+        if (!item || !validIds.has(item.id) || seen.has(item.id) ||
+            !Number.isInteger(item.color) || item.color < 0 || item.color >= BOOKMARK_COLORS.length) return false;
+        seen.add(item.id);
+        return true;
+      });
+      nextBookmarkColor = Number.isInteger(data.nextColor) && data.nextColor >= 0
+        ? data.nextColor % BOOKMARK_COLORS.length : bookmarks.length % BOOKMARK_COLORS.length;
+      return;
+    }
+    const legacyId = Number(localStorage.getItem(BOOKMARK_KEY));
+    if (state.index.mishnayot.some((item) => item.id === legacyId)) {
+      bookmarks = [{ id: legacyId, color: 0 }];
+      nextBookmarkColor = 1;
+      if (saveBookmarks()) localStorage.removeItem(BOOKMARK_KEY);
+    }
+  } catch {
+    // Keep reading available if browser storage is unavailable or malformed.
   }
 }
 
 function setBookmark(id) {
-  const currentBookmark = getBookmark();
-  try {
-    if (currentBookmark === id) {
-      localStorage.removeItem(BOOKMARK_KEY);
-    } else {
-      localStorage.setItem(BOOKMARK_KEY, String(id));
-    }
-  } catch {
-    return;
+  const existing = bookmarks.findIndex((item) => item.id === id);
+  if (existing >= 0) {
+    bookmarks.splice(existing, 1);
+  } else {
+    bookmarks.push({ id, color: nextBookmarkColor });
+    nextBookmarkColor = (nextBookmarkColor + 1) % BOOKMARK_COLORS.length;
   }
+  saveBookmarks();
   updateBookmarkButton();
 }
 
+function setBookmarkMenuOpen(open) {
+  els.bookmarkMenu.hidden = !open;
+  els.bookmarkJump.setAttribute("aria-expanded", String(open));
+}
+
 function updateBookmarkButton() {
-  const bookmarkId = getBookmark();
-  els.bookmarkJump.disabled = !bookmarkId;
+  els.bookmarkJump.disabled = bookmarks.length === 0;
+  els.bookmarkJump.textContent = `סימניות (${bookmarks.length})`;
+  els.bookmarkJump.title = "עבור לסימניות";
+  if (bookmarks.length > 1) {
+    els.bookmarkJump.setAttribute("aria-expanded", String(!els.bookmarkMenu.hidden));
+  } else {
+    setBookmarkMenuOpen(false);
+    els.bookmarkJump.removeAttribute("aria-expanded");
+  }
+  const byId = new Map(bookmarks.map((item) => [item.id, item]));
   document.querySelectorAll(".bookmark-button").forEach((button) => {
-    const active = Number(button.dataset.id) === bookmarkId;
+    const bookmark = byId.get(Number(button.dataset.id));
+    const active = Boolean(bookmark);
     button.classList.toggle("active", active);
+    button.style.setProperty("--bookmark-color", active ? BOOKMARK_COLORS[bookmark.color] : "var(--muted)");
     button.setAttribute("aria-pressed", String(active));
-    button.setAttribute("aria-label", active ? "סימניה שמורה" : "שמור סימניה");
-    button.title = active ? "סימניה שמורה" : "שמור סימניה";
+    button.setAttribute("aria-label", active ? "הסר סימניה" : "שמור סימניה");
+    button.title = active ? "הסר סימניה" : "שמור סימניה";
   });
+  els.bookmarkMenu.replaceChildren();
+  for (const bookmark of bookmarks) {
+    const meta = state.index.mishnayot.find((item) => item.id === bookmark.id);
+    const masechet = state.index.masechtot.find((item) => item.id === meta.massechet_id);
+    const entry = document.createElement("button");
+    entry.type = "button";
+    entry.className = "bookmark-entry";
+    entry.style.setProperty("--bookmark-color", BOOKMARK_COLORS[bookmark.color]);
+    entry.innerHTML = BOOKMARK_ICON;
+    const label = document.createElement("span");
+    label.textContent = `${masechet.he_name} ${hebrewNumber(meta.perek)}:${hebrewNumber(meta.mishna_num)}`;
+    entry.append(label);
+    entry.addEventListener("click", () => {
+      setBookmarkMenuOpen(false);
+      els.bookmarkJump.focus();
+      showMishna(bookmark.id, { scrollNav: true });
+    });
+    els.bookmarkMenu.append(entry);
+  }
 }
 
 function loadPanelConfig() {
@@ -130,11 +199,17 @@ function updatePanelButtons() {
   }
 }
 
+let mobileMenuQuery;
+let desktopMenuOpen = true;
+
 function setMenuOpen(open) {
+  if (!mobileMenuQuery.matches) desktopMenuOpen = open;
+  if (!open) setBookmarkMenuOpen(false);
   document.body.classList.toggle("menu-open", open);
   els.menuButton.setAttribute("aria-expanded", String(open));
   els.menuButton.setAttribute("aria-label", open ? "סגור תפריט" : "פתח תפריט");
-  els.drawerBackdrop.hidden = !open;
+  els.drawerBackdrop.hidden = !open || !mobileMenuQuery.matches;
+  els.sidebar.inert = !open;
 }
 
 function closeMenuOnMobile() {
@@ -367,11 +442,7 @@ function renderNav(filter = "") {
           bookmark.className = "bookmark-button";
           bookmark.type = "button";
           bookmark.dataset.id = mishna.id;
-          bookmark.innerHTML = `
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <path d="M6 3.5h12v17l-6-4-6 4z"></path>
-            </svg>
-          `;
+          bookmark.innerHTML = BOOKMARK_ICON;
           bookmark.addEventListener("click", (event) => {
             event.stopPropagation();
             event.preventDefault();
@@ -487,9 +558,16 @@ function setPanel(panel, visible) {
 }
 
 async function init() {
+  mobileMenuQuery = window.matchMedia("(max-width: 760px)");
+  mobileMenuQuery.addEventListener("change", () => {
+  setMenuOpen(mobileMenuQuery.matches ? false : desktopMenuOpen);
+});
+setMenuOpen(!mobileMenuQuery.matches);
+
   const index = await fetch("data/index.json").then((response) => response.json());
 
   state.index = index;
+  loadBookmarks();
   loadPanelConfig();
   updatePanelButtons();
 
@@ -503,7 +581,7 @@ async function init() {
   } else if (initial) {
     await showMishna(initial.id, { scrollNav: true });
   } else {
-    await showMishna(getBookmark() || 1, { scrollNav: true });
+    await showMishna(bookmarks[0]?.id || 1, { scrollNav: true });
   }
 
   els.search.addEventListener("input", () => renderNav(els.search.value));
@@ -512,7 +590,14 @@ async function init() {
   });
   els.drawerBackdrop.addEventListener("click", () => setMenuOpen(false));
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") setMenuOpen(false);
+    if (event.key === "Escape") {
+      if (!els.bookmarkMenu.hidden) {
+        setBookmarkMenuOpen(false);
+        els.bookmarkJump.focus();
+      } else {
+        setMenuOpen(false);
+      }
+    }
   });
   window.addEventListener("hashchange", async () => {
     const next = parseHash();
@@ -536,8 +621,18 @@ async function init() {
     showMishna(mishnaYomiId(), { scrollNav: true });
   });
   els.bookmarkJump.addEventListener("click", () => {
-    const bookmarkId = getBookmark();
-    if (bookmarkId) showMishna(bookmarkId, { scrollNav: true });
+    if (bookmarks.length === 1) {
+      showMishna(bookmarks[0].id, { scrollNav: true });
+    } else if (bookmarks.length > 1) {
+      setBookmarkMenuOpen(els.bookmarkMenu.hidden);
+    }
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!els.bookmarkControl.contains(event.target)) setBookmarkMenuOpen(false);
+  });
+  els.bookmarkControl.addEventListener("focusout", (event) => {
+    if (!els.bookmarkControl.contains(event.relatedTarget)) setBookmarkMenuOpen(false);
   });
 
   document.querySelectorAll("[data-panel]").forEach((button) => {

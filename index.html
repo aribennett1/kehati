@@ -46,7 +46,10 @@
           </label>
           <div class="nav-actions">
             <button id="today" class="text-button" type="button" title="משנה יומית">משנה יומית</button>
-            <button id="bookmarkJump" class="text-button" type="button" title="עבור לסימניה">סימניה</button>
+            <div id="bookmarkControl" class="bookmark-control">
+              <button id="bookmarkJump" class="text-button" type="button" title="עבור לסימניות" aria-controls="bookmarkMenu" disabled>סימניות (0)</button>
+              <div id="bookmarkMenu" class="bookmark-menu" aria-label="סימניות" hidden></div>
+            </div>
           </div>
         </div>
         <div id="nav"></div>
