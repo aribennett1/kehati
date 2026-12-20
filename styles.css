@@ -461,7 +461,9 @@ input {
   transition: opacity 140ms ease, transform 140ms ease;
 }
 
-.bookmark-button svg {
+.bookmark-button svg,
+.bookmark-entry svg,
+.bookmark-drag-preview svg {
   width: 24px;
   height: 30px;
   fill: transparent;
@@ -492,8 +494,46 @@ input {
   transform: translateY(-1px);
 }
 
-.bookmark-button.active svg {
+.bookmark-button.active svg,
+.bookmark-entry svg,
+.bookmark-drag-preview svg {
   fill: currentColor;
+}
+
+.bookmark-button.active,
+.bookmark-entry[draggable="true"] {
+  cursor: grab;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.bookmark-drag-preview {
+  position: fixed;
+  z-index: 10000;
+  pointer-events: none;
+  left: -100px;
+  top: -100px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 34px;
+  color: var(--bookmark-color);
+}
+
+.bookmark-drag-preview svg {
+  width: 100%;
+  height: 100%;
+}
+
+.bookmark-picked-up svg {
+  visibility: hidden;
+}
+
+.mishna-nav-row.bookmark-drop-target {
+  outline: 2px solid var(--accent, #176c5c);
+  outline-offset: -2px;
+  background: var(--panel);
 }
 
 .text-block {
@@ -791,12 +831,7 @@ input {
 
 .bookmark-entry svg {
   flex: 0 0 24px;
-  width: 24px;
-  height: 30px;
-  fill: var(--bookmark-color);
-  stroke: var(--bookmark-color);
-  stroke-width: 2;
-  stroke-linejoin: round;
+  color: var(--bookmark-color);
 }
 
 .mishna-nav-row .bookmark-button.active {

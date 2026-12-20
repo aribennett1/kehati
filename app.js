@@ -21,6 +21,7 @@ const BOOKMARK_COLORS = ["#176c5c", "#2563eb", "#9333ea", "#dc2626", "#ea580c", 
 const BOOKMARK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3.5h12v17l-6-4-6 4z"></path></svg>';
 let bookmarks = [];
 let nextBookmarkColor = 0;
+let draggedBookmarkId = null;
 const PANEL_CONFIG_KEY = "kehatiPanelConfig";
 
 if ("serviceWorker" in navigator) {
@@ -131,6 +132,184 @@ function setBookmarkMenuOpen(open) {
   els.bookmarkJump.setAttribute("aria-expanded", String(open));
 }
 
+function moveBookmark(fromId, toId) {
+  const bookmark = bookmarks.find((item) => item.id === fromId);
+  if (!bookmark || fromId === toId || !state.index.mishnayot.some((item) => item.id === toId)) return;
+  bookmarks = bookmarks.filter((item) => item.id !== toId);
+  bookmark.id = toId;
+  saveBookmarks();
+  updateBookmarkButton();
+}
+
+function createBookmarkVisual(tag, className, color) {
+  const element = document.createElement(tag);
+  element.className = className;
+  element.innerHTML = BOOKMARK_ICON;
+  if (color !== undefined) element.style.setProperty("--bookmark-color", BOOKMARK_COLORS[color]);
+  return element;
+}
+
+function createBookmarkDragPreview(id, source, x, y) {
+  const bookmark = bookmarks.find((item) => item.id === id);
+  if (!bookmark) return null;
+  const preview = createBookmarkVisual("div", "bookmark-drag-preview", bookmark.color);
+  const bounds = source.querySelector("svg").getBoundingClientRect();
+  const scale = 1.15;
+  preview.style.width = `${bounds.width * scale}px`;
+  preview.style.height = `${bounds.height * scale}px`;
+  preview.bookmarkOffsetX = (x - bounds.left) * scale;
+  preview.bookmarkOffsetY = (y - bounds.top) * scale;
+  preview.setAttribute("aria-hidden", "true");
+  document.body.append(preview);
+  return preview;
+}
+
+function positionBookmarkDragPreview(preview, x, y) {
+  preview.style.left = `${x - preview.bookmarkOffsetX}px`;
+  preview.style.top = `${y - preview.bookmarkOffsetY}px`;
+}
+
+function makeBookmarkDraggable(element, id) {
+  let preview;
+  element.draggable = true;
+  enableBookmarkTouchDrag(element, id);
+  element.addEventListener("dragstart", (event) => {
+    if (!bookmarks.some((item) => item.id === id)) {
+      event.preventDefault();
+      return;
+    }
+    draggedBookmarkId = id;
+    event.stopPropagation();
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", String(id));
+    preview = createBookmarkDragPreview(id, element, event.clientX, event.clientY);
+    event.dataTransfer.setDragImage(preview, preview.bookmarkOffsetX, preview.bookmarkOffsetY);
+    element.classList.add("bookmark-picked-up");
+  });
+  element.addEventListener("dragend", () => {
+    preview?.remove();
+    preview = null;
+    element.classList.remove("bookmark-picked-up");
+    draggedBookmarkId = null;
+    document.querySelectorAll(".bookmark-drop-target").forEach((item) => item.classList.remove("bookmark-drop-target"));
+  });
+}
+
+function enableBookmarkTouchDrag(element, id) {
+  let holdTimer, frame, ghost, target, hoveredSummary, hoverStarted;
+  let startX, startY, x, y;
+  let suppressClickUntil = 0;
+  const clearTarget = () => {
+    target?.classList.remove("bookmark-drop-target");
+    target = null;
+  };
+  const tick = () => {
+    positionBookmarkDragPreview(ghost, x, y);
+    const under = document.elementFromPoint(x, y);
+    clearTarget();
+    target = under?.closest(".mishna-nav-row");
+    target?.classList.add("bookmark-drop-target");
+    const summary = under?.closest("summary");
+    if (summary !== hoveredSummary) {
+      hoveredSummary = summary;
+      hoverStarted = Date.now();
+    }
+    if (summary && Date.now() - hoverStarted >= 500) summary.parentElement.open = true;
+    const bounds = els.sidebar.getBoundingClientRect();
+    if (x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom) {
+      if (y < bounds.top + 60) els.sidebar.scrollTop -= 10;
+      if (y > bounds.bottom - 60) els.sidebar.scrollTop += 10;
+    }
+    frame = requestAnimationFrame(tick);
+  };
+  const finish = (commit) => {
+    clearTimeout(holdTimer);
+    holdTimer = null;
+    if (!ghost) return;
+    cancelAnimationFrame(frame);
+    const destination = target ? Number(target.dataset.id) : null;
+    ghost.remove();
+    ghost = null;
+    element.classList.remove("bookmark-picked-up");
+    clearTarget();
+    hoveredSummary = null;
+    draggedBookmarkId = null;
+    suppressClickUntil = Date.now() + 800;
+    if (commit && destination !== null) moveBookmark(id, destination);
+  };
+  element.addEventListener("touchstart", (event) => {
+    if (event.touches.length !== 1) { finish(false); return; }
+    if (!bookmarks.some((item) => item.id === id)) return;
+    startX = x = event.touches[0].clientX;
+    startY = y = event.touches[0].clientY;
+    holdTimer = setTimeout(() => {
+      holdTimer = null;
+      draggedBookmarkId = id;
+      ghost = createBookmarkDragPreview(id, element, startX, startY);
+      if (!ghost) { draggedBookmarkId = null; return; }
+      element.classList.add("bookmark-picked-up");
+      tick();
+    }, 450);
+  }, { passive: true });
+  element.addEventListener("touchmove", (event) => {
+    if (event.touches.length !== 1) { finish(false); return; }
+    x = event.touches[0].clientX;
+    y = event.touches[0].clientY;
+    if (ghost) event.preventDefault();
+    else if (Math.hypot(x - startX, y - startY) > 10) finish(false);
+  }, { passive: false });
+  element.addEventListener("touchend", (event) => {
+    if (ghost) event.preventDefault();
+    finish(true);
+  }, { passive: false });
+  element.addEventListener("touchcancel", () => finish(false));
+  element.addEventListener("contextmenu", (event) => {
+    if (ghost || holdTimer) event.preventDefault();
+  });
+  element.addEventListener("click", (event) => {
+    if (Date.now() < suppressClickUntil) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
+}
+
+function enableBookmarkDrop(row, id) {
+  row.addEventListener("dragover", (event) => {
+    if (draggedBookmarkId === null) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    row.classList.add("bookmark-drop-target");
+  });
+  row.addEventListener("dragleave", (event) => {
+    if (!row.contains(event.relatedTarget)) row.classList.remove("bookmark-drop-target");
+  });
+  row.addEventListener("drop", (event) => {
+    if (draggedBookmarkId === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const fromId = draggedBookmarkId;
+    draggedBookmarkId = null;
+    row.classList.remove("bookmark-drop-target");
+    moveBookmark(fromId, id);
+  });
+}
+
+function expandOnBookmarkDrag(summary, details) {
+  let timer;
+  summary.addEventListener("dragover", (event) => {
+    if (draggedBookmarkId === null) return;
+    event.preventDefault();
+    if (!details.open && !timer) timer = setTimeout(() => {
+      if (draggedBookmarkId !== null) details.open = true;
+      timer = null;
+    }, 500);
+  });
+  const cancel = () => { clearTimeout(timer); timer = null; };
+  summary.addEventListener("dragleave", cancel);
+  summary.addEventListener("drop", cancel);
+}
+
 function updateBookmarkButton() {
   els.bookmarkJump.disabled = bookmarks.length === 0;
   els.bookmarkJump.textContent = `סימניות (${bookmarks.length})`;
@@ -145,21 +324,20 @@ function updateBookmarkButton() {
   document.querySelectorAll(".bookmark-button").forEach((button) => {
     const bookmark = byId.get(Number(button.dataset.id));
     const active = Boolean(bookmark);
+    button.draggable = active;
     button.classList.toggle("active", active);
     button.style.setProperty("--bookmark-color", active ? BOOKMARK_COLORS[bookmark.color] : "var(--muted)");
     button.setAttribute("aria-pressed", String(active));
     button.setAttribute("aria-label", active ? "הסר סימניה" : "שמור סימניה");
-    button.title = active ? "הסר סימניה" : "שמור סימניה";
+    button.title = active ? "לחץ להסרה; לחץ לחיצה ארוכה וגרור להעברה לכל משנה" : "שמור סימניה";
   });
   els.bookmarkMenu.replaceChildren();
   for (const bookmark of bookmarks) {
     const meta = state.index.mishnayot.find((item) => item.id === bookmark.id);
     const masechet = state.index.masechtot.find((item) => item.id === meta.massechet_id);
-    const entry = document.createElement("button");
+    const entry = createBookmarkVisual("button", "bookmark-entry", bookmark.color);
     entry.type = "button";
-    entry.className = "bookmark-entry";
-    entry.style.setProperty("--bookmark-color", BOOKMARK_COLORS[bookmark.color]);
-    entry.innerHTML = BOOKMARK_ICON;
+    makeBookmarkDraggable(entry, bookmark.id);
     const label = document.createElement("span");
     label.textContent = `${masechet.he_name} ${hebrewNumber(meta.perek)}:${hebrewNumber(meta.mishna_num)}`;
     entry.append(label);
@@ -383,6 +561,7 @@ function renderNav(filter = "") {
     const heading = document.createElement("summary");
     heading.className = "seder";
     heading.textContent = `${group.seder.he_name} · ${group.seder.en_name}`;
+    expandOnBookmarkDrag(heading, sederDetails);
     sederDetails.append(heading);
 
     for (const masechet of group.items) {
@@ -392,6 +571,7 @@ function renderNav(filter = "") {
       details.open = Boolean(filter) || masechet.id === current.massechet_id;
       const summary = document.createElement("summary");
       summary.className = "nav-item";
+      expandOnBookmarkDrag(summary, details);
       summary.innerHTML = `${masechet.he_name} <small>${masechet.en_name}</small>`;
       details.append(summary);
 
@@ -416,6 +596,7 @@ function renderNav(filter = "") {
 
         const perekSummary = document.createElement("summary");
         perekSummary.className = "nav-item";
+        expandOnBookmarkDrag(perekSummary, perekDetails);
         perekSummary.dataset.id = perek.from_mishna;
         perekSummary.textContent = `פרק ${perek.perek_num}`;
         perekDetails.append(perekSummary);
@@ -429,6 +610,7 @@ function renderNav(filter = "") {
           button.className = "nav-item mishna-link mishna-nav-row";
           button.type = "button";
           button.dataset.id = mishna.id;
+          enableBookmarkDrop(button, mishna.id);
           button.addEventListener("click", () => {
             showMishna(mishna.id);
           });
@@ -438,11 +620,10 @@ function renderNav(filter = "") {
           label.textContent = `משנה ${hebrewNumber(mishna.mishna_num)}`;
           button.append(label);
 
-          const bookmark = document.createElement("button");
-          bookmark.className = "bookmark-button";
+          const bookmark = createBookmarkVisual("button", "bookmark-button");
           bookmark.type = "button";
           bookmark.dataset.id = mishna.id;
-          bookmark.innerHTML = BOOKMARK_ICON;
+          makeBookmarkDraggable(bookmark, mishna.id);
           bookmark.addEventListener("click", (event) => {
             event.stopPropagation();
             event.preventDefault();
