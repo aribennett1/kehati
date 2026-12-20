@@ -17,7 +17,7 @@ const MISHNA_YOMI_ANCHOR = {
 
 const BOOKMARK_KEY = "kehatiBookmark";
 const BOOKMARKS_KEY = "kehatiBookmarks";
-const BOOKMARK_COLORS = ["#176c5c", "#2563eb", "#9333ea", "#dc2626", "#ea580c", "#eab308"];
+const BOOKMARK_COLORS = ["#86efac", "#93c5fd", "#9333ea", "#dc2626", "#ea580c", "#eab308"];
 const BOOKMARK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3.5h12v17l-6-4-6 4z"></path></svg>';
 let bookmarks = [];
 let nextBookmarkColor = 0;
